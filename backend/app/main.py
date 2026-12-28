@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -5,11 +6,13 @@ from fastapi.responses import JSONResponse
 
 from .config import settings
 from .extract import extract_document
-from .rag import answer_question, generate_study_set, index_chunks, retrieve
+from .rag import answer_question, generate_study_set, get_chroma_collection, index_chunks, retrieve
 from .rag import client as openai_client
 from .schemas import ChatRequest, GenerateRequest
 from .store import store
 from .ratelimit import RateLimiter
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Studywise API", version="0.1.0")
 cors_origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
@@ -24,7 +27,20 @@ ai_limiter = RateLimiter(
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "ai_enabled": bool(settings.openai_api_key), "retrieval": "embeddings with local lexical fallback" if settings.openai_api_key else "local lexical"}
+    chroma_reachable = False
+    indexed_chunks: int | None = None
+    try:
+        indexed_chunks = get_chroma_collection().count()
+        chroma_reachable = True
+    except Exception:
+        logger.exception("ChromaDB health check failed.")
+    return {
+        "ok": True,
+        "ai_enabled": bool(settings.openai_api_key),
+        "retrieval": "embeddings with local lexical fallback" if settings.openai_api_key else "local lexical",
+        "chroma_reachable": chroma_reachable,
+        "indexed_chunks": indexed_chunks,
+    }
 
 
 @app.get("/api/sources")
@@ -76,12 +92,9 @@ def delete_source(source_id: str):
     if not store.delete_source(source_id):
         raise HTTPException(404, "Source not found")
     try:
-        import chromadb
-        chroma = chromadb.PersistentClient(path=str(settings.data_path / "chroma"))
-        collection = chroma.get_collection("studywise_chunks")
-        collection.delete(where={"source_id": source_id})
+        get_chroma_collection().delete(where={"source_id": source_id})
     except Exception:
-        pass
+        logger.exception("Failed to delete vectors for source_id=%s from ChromaDB.", source_id)
     return {"deleted": True}
 
 

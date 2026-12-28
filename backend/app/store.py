@@ -53,8 +53,10 @@ class Store:
         return cur.rowcount > 0
 
     def get_chunks(self, source_ids: list[str] | None = None) -> list[dict]:
+        if source_ids is not None and len(source_ids) == 0:
+            return []
         with self.connect() as db:
-            if source_ids:
+            if source_ids is not None:
                 placeholders = ",".join("?" for _ in source_ids)
                 rows = db.execute(f"SELECT c.*,s.name FROM chunks c JOIN sources s ON s.id=c.source_id WHERE c.source_id IN ({placeholders})", source_ids).fetchall()
             else:
@@ -62,6 +64,8 @@ class Store:
         return [dict(row) for row in rows]
 
     def lexical_search(self, query: str, source_ids: list[str] | None, limit: int) -> list[dict]:
+        if source_ids is not None and len(source_ids) == 0:
+            return []
         terms = list(dict.fromkeys(re.findall(r"[\w+#.-]{2,}", query.lower())))[:12]
         if not terms:
             return []
@@ -69,7 +73,7 @@ class Store:
         with self.connect() as db:
             sql = "SELECT c.*,s.name,bm25(chunk_search) rank FROM chunk_search JOIN chunks c ON c.id=chunk_search.chunk_id JOIN sources s ON s.id=c.source_id WHERE chunk_search MATCH ?"
             args: list = [fts_query]
-            if source_ids:
+            if source_ids is not None:
                 sql += " AND c.source_id IN (" + ",".join("?" for _ in source_ids) + ")"
                 args.extend(source_ids)
             sql += " ORDER BY rank LIMIT ?"

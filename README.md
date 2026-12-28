@@ -52,6 +52,34 @@ Open the Vite URL. The dev server proxies `/api` to `http://127.0.0.1:8000`. Add
 
 For a deployment with a separate API host, copy `frontend/.env.example` to `frontend/.env.production` and set `VITE_API_URL` to the public API base URL. Set `CORS_ORIGINS` in `backend/.env` to the exact frontend origins. For a same-origin deployment, reverse-proxy `/api` to FastAPI and leave `VITE_API_URL` empty.
 
+### Persistent storage in production
+
+Uploaded source text and vector embeddings are stored under `DATA_PATH` (`backend/data` by default, or the `DATA_DIR` alias), which contains:
+
+- `studywise.db` — SQLite metadata, chunks, and FTS5 lexical search index
+- `chroma/` — ChromaDB vector index
+
+Mount `DATA_PATH` to a persistent disk/volume on your host (e.g. Render Persistent Disk, Railway Volume, or Docker `-v studywise_data:/data` with `DATA_PATH=/data`) so uploaded notes and embeddings survive redeploys and container restarts.
+
+### RAG Evaluation Suite
+
+A lightweight evaluation harness lives in `backend/evals/` with a starter dataset (`eval_dataset.json`) and CLI runner (`run_evals.py`). After uploading notes (and optionally adapting `expected_keywords` and `expected_answer_criteria` to match your course material), run from `backend/`:
+
+```powershell
+cd backend
+python -m evals.run_evals
+```
+
+Useful flags:
+
+```powershell
+python -m evals.run_evals --skip-judge                  # Retrieval + citation checks only (no OpenAI key required)
+python -m evals.run_evals --output evals/report.json    # Save full JSON diagnostics
+python -m evals.run_evals --min-hit-rate 0.8 --min-faithfulness 4.0 --min-relevance 4.0
+```
+
+It reports **Retrieval Hit Rate**, **Citation Validity** (verifying inline `[N]` markers map to retrieved sources), and—when `OPENAI_API_KEY` is configured—LLM-as-a-judge scores for **Faithfulness** (1–5) and **Answer Relevance** (1–5).
+
 ## Storage and privacy
 
 The prototype stores uploaded source text and chunks in `backend/data/studywise.db`; Chroma's optional local index is in `backend/data/chroma`. The API binds to localhost when run with the command above. It is a single-workspace prototype with no login, per-user data isolation, or encryption. Do not deploy it as a public multi-client service with personal course material until authentication, authorization, encryption, rate limits, and per-user storage are implemented.

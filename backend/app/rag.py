@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from functools import lru_cache
 
@@ -7,19 +8,29 @@ from openai import OpenAI
 from .config import settings
 from .store import store
 
+logger = logging.getLogger(__name__)
+
 
 @lru_cache(maxsize=1)
 def client():
     return OpenAI(api_key=settings.openai_api_key)
 
 
+@lru_cache(maxsize=1)
+def get_chroma_collection():
+    import chromadb
+
+    chroma_path = settings.data_path / "chroma"
+    chroma_path.mkdir(parents=True, exist_ok=True)
+    chroma = chromadb.PersistentClient(path=str(chroma_path))
+    return chroma.get_or_create_collection("studywise_chunks")
+
+
 def index_chunks(chunks: list[dict]) -> None:
-    if not settings.openai_api_key:
+    if not settings.openai_api_key or not chunks:
         return
     try:
-        import chromadb
-        chroma = chromadb.PersistentClient(path=str(settings.data_path / "chroma"))
-        collection = chroma.get_or_create_collection("studywise_chunks")
+        collection = get_chroma_collection()
         batch_size = 64
         for offset in range(0, len(chunks), batch_size):
             batch = chunks[offset:offset + batch_size]
@@ -27,20 +38,22 @@ def index_chunks(chunks: list[dict]) -> None:
             collection.upsert(ids=[c["id"] for c in batch], embeddings=[d.embedding for d in response.data], documents=[c["text"] for c in batch], metadatas=[{"source_id": c["source_id"], "page": c["page"], "section": c["section"] or ""} for c in batch])
     except Exception:
         # Keep local lexical search available if API/indexing is unavailable.
+        logger.exception("Failed to index %d chunks in ChromaDB; local lexical search remains available.", len(chunks))
         return
 
 
 def retrieve(query: str, source_ids: list[str] | None = None, limit: int | None = None) -> list[dict]:
+    if source_ids is not None and len(source_ids) == 0:
+        return []
     limit = limit or settings.top_k
     if settings.openai_api_key:
         try:
-            import chromadb
-            chroma = chromadb.PersistentClient(path=str(settings.data_path / "chroma"))
-            collection = chroma.get_or_create_collection("studywise_chunks")
-            if collection.count():
+            collection = get_chroma_collection()
+            count = collection.count()
+            if count:
                 embedding = client().embeddings.create(model=settings.embedding_model, input=[query]).data[0].embedding
-                where = {"source_id": {"$in": source_ids}} if source_ids else None
-                result = collection.query(query_embeddings=[embedding], n_results=min(limit, collection.count()), where=where, include=["documents", "metadatas", "distances"])
+                where = {"source_id": {"$in": source_ids}} if source_ids is not None else None
+                result = collection.query(query_embeddings=[embedding], n_results=min(limit, count), where=where, include=["documents", "metadatas", "distances"])
                 indexed = []
                 valid_chunks = {chunk["id"]: chunk for chunk in store.get_chunks(source_ids)}
                 for i, chunk_id in enumerate(result["ids"][0]):
@@ -51,7 +64,7 @@ def retrieve(query: str, source_ids: list[str] | None = None, limit: int | None 
                 if indexed:
                     return indexed
         except Exception:
-            pass
+            logger.exception("Vector retrieval failed; falling back to local lexical search.")
     return store.lexical_search(query, source_ids, limit)
 
 
@@ -73,7 +86,7 @@ def answer_question(question: str, chunks: list[dict], mode: str) -> dict:
             practice = payload.get("practice", [])
             return {"answer": answer, "tips": [tip for tip in tips if isinstance(tip, str)][:3] if isinstance(tips, list) else [], "practice": [item for item in practice if isinstance(item, dict) and isinstance(item.get("question"), str) and isinstance(item.get("answer"), str)][:3] if isinstance(practice, list) else [], "citations": _citations(chunks)}
         except Exception:
-            pass
+            logger.exception("LLM answer generation failed for mode=%s; falling back to extractive passage response.", mode)
     excerpt = chunks[0]["text"]
     if len(excerpt) > 700:
         excerpt = excerpt[:697].rsplit(" ", 1)[0] + "..."
@@ -101,7 +114,7 @@ def generate_study_set(chunks: list[dict], count: int, topic: str, kind: str) ->
                 return [item for item in items if isinstance(item, dict) and isinstance(item.get("front"), str) and isinstance(item.get("back"), str)][:count]
             return [item for item in items if isinstance(item, dict) and isinstance(item.get("question"), str) and isinstance(item.get("choices"), list) and len(item["choices"]) == 4 and all(isinstance(choice, str) for choice in item["choices"]) and item.get("answer") in item["choices"]][:count]
         except Exception:
-            pass
+            logger.exception("LLM %s generation failed; falling back to extractive study set.", kind)
     sentences = [s.strip() for c in chunks for s in re.split(r"(?<=[.!?])\s+", c["text"].replace("\n", " ")) if len(s.strip().split()) >= 4]
     if kind == "quiz":
         cards = []

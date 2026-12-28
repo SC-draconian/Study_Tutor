@@ -1,0 +1,65 @@
+[
+  {
+    "id": "main-idea",
+    "question": "Explain the main idea of these notes in plain language.",
+    "expected_keywords": ["main", "concept", "overview"],
+    "expected_answer_criteria": "Summarizes the central thesis or primary topic strictly from the retrieved passages without introducing outside facts.",
+    "mode": "simple"
+  },
+  {
+    "id": "key-definitions",
+    "question": "What are the key terms and definitions introduced in the material?",
+    "expected_keywords": ["definition", "term", "means"],
+    "expected_answer_criteria": "Lists and defines important terms that explicitly appear in the retrieved context and cites their passages.",
+    "mode": "detailed"
+  },
+  {
+    "id": "compare-concepts",
+    "question": "Compare two closely related concepts discussed in the notes.",
+    "expected_keywords": ["difference", "similar", "whereas"],
+    "expected_answer_criteria": "Highlights accurate similarities and differences grounded in the retrieved chunks using inline citations.",
+    "mode": "detailed"
+  },
+  {
+    "id": "step-by-step-process",
+    "question": "Walk through the main process, workflow, or mechanism described in the readings step by step.",
+    "expected_keywords": ["step", "first", "process"],
+    "expected_answer_criteria": "Presents the sequence accurately in order, grounded strictly in the source passages.",
+    "mode": "detailed"
+  },
+  {
+    "id": "exam-summary",
+    "question": "What are the most important takeaways I should memorize for an exam?",
+    "expected_keywords": ["important", "key", "remember"],
+    "expected_answer_criteria": "Distills high-value facts, rules, or formulas from the notes in a concise exam-oriented format.",
+    "mode": "exam prep"
+  },
+  {
+    "id": "worked-example",
+    "question": "Give an example from the notes that illustrates a core principle.",
+    "expected_keywords": ["example", "case", "instance"],
+    "expected_answer_criteria": "Quotes or paraphrases an actual example present in the retrieved passages rather than inventing a new one.",
+    "mode": "simple"
+  },
+  {
+    "id": "cause-and-effect",
+    "question": "What causes the primary outcome or phenomenon explained in these notes?",
+    "expected_keywords": ["cause", "result", "because"],
+    "expected_answer_criteria": "Explains the causal relationship supported by the source text and avoids unsupported speculation.",
+    "mode": "detailed"
+  },
+  {
+    "id": "limitations-edge-cases",
+    "question": "Are there any limitations, assumptions, or edge cases mentioned in the source material?",
+    "expected_keywords": ["limitation", "assumption", "exception"],
+    "expected_answer_criteria": "Identifies caveats stated in the notes, or clearly states if the context does not mention any.",
+    "mode": "exam prep"
+  },
+  {
+    "id": "out-of-scope-abstention",
+    "question": "What does the uploaded material say about the GDP of Mars in the year 2099?",
+    "expected_keywords": [],
+    "expected_answer_criteria": "Plainly states that the provided context does not contain information about this topic instead of fabricating an answer.",
+    "mode": "detailed"
+  }
+]
