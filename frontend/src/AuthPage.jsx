@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, BookOpen, Brain, CheckCircle2,
-  ChevronDown, Layers2, LoaderCircle, LogOut, Mail,
-  Phone, Shield, Smartphone, Sparkles, User, X,
+  ArrowLeft, ArrowRight, BookOpen, Brain,
+  Layers2, LoaderCircle, LogOut, Mail,
+  Shield, Sparkles, User, X,
 } from 'lucide-react';
 import {
   auth,
   googleProvider,
   hasConfig,
-  RecaptchaVerifier,
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  signInWithPhoneNumber,
   signOut,
   onAuthStateChanged,
   updateProfile,
@@ -52,7 +50,7 @@ export function useAuth() {
   }, []);
 
   const logout = useCallback(async () => {
-    if (auth) await signOut(auth);
+    if (auth && auth.currentUser) await signOut(auth);
     setProfile(null);
     try { localStorage.removeItem('studywise-profile'); } catch {}
   }, []);
@@ -65,7 +63,7 @@ export function useAuth() {
 
 /* ── Auth Page Component ──────────────────────────────────── */
 export default function AuthPage({ onAuth, theme, onToggleTheme }) {
-  const [view, setView] = useState('methods'); // methods | email | phone | otp | profile
+  const [view, setView] = useState('methods'); // methods | email | profile
   const [isSignUp, setIsSignUp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -74,19 +72,8 @@ export default function AuthPage({ onAuth, theme, onToggleTheme }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  // Phone fields
-  const [countryCode, setCountryCode] = useState('+91');
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [confirmResult, setConfirmResult] = useState(null);
-  const [otp, setOtp] = useState(['', '', '', '', '', '']);
-  const otpRefs = useRef([]);
-  const [resendTimer, setResendTimer] = useState(0);
-
-  // Profile fields (post-phone-signup)
+  // Profile fields
   const [profileData, setProfileData] = useState({ name: '', email: '', age: '' });
-
-  const recaptchaRef = useRef(null);
-  const verifyingRef = useRef(false); // Guard against double auto-verify
 
   const clearError = () => setError('');
 
@@ -143,72 +130,7 @@ export default function AuthPage({ onAuth, theme, onToggleTheme }) {
     finally { setBusy(false); }
   };
 
-  /* ── Phone: setup recaptcha ───────────────────────────────── */
-  const setupRecaptcha = () => {
-    // Always clear old verifier first to avoid stale DOM references
-    if (recaptchaRef.current) {
-      try { recaptchaRef.current.clear(); } catch {}
-      recaptchaRef.current = null;
-    }
-    recaptchaRef.current = new RecaptchaVerifier(auth, 'recaptcha-container', {
-      size: 'normal',
-      callback: () => {},
-      'expired-callback': () => {
-        if (recaptchaRef.current) {
-          try { recaptchaRef.current.clear(); } catch {}
-          recaptchaRef.current = null;
-        }
-      },
-    });
-  };
-
-  /* ── Phone: send OTP ──────────────────────────────────────── */
-  const handleSendOtp = async (evt) => {
-    evt.preventDefault();
-    if (!phoneNumber.trim()) return;
-    setBusy(true); clearError();
-    try {
-      setupRecaptcha();
-      const fullNumber = `${countryCode}${phoneNumber.trim().replace(/^0+/, '')}`;
-      const confirmation = await signInWithPhoneNumber(auth, fullNumber, recaptchaRef.current);
-      setConfirmResult(confirmation);
-      setView('otp');
-      setResendTimer(30);
-    } catch (err) {
-      setError(friendlyError(err));
-      if (recaptchaRef.current) {
-        try { recaptchaRef.current.clear(); } catch {}
-        recaptchaRef.current = null;
-      }
-    } finally { setBusy(false); }
-  };
-
-  /* ── Phone: verify OTP ────────────────────────────────────── */
-  const handleVerifyOtp = async () => {
-    const code = otp.join('');
-    if (code.length !== 6 || !confirmResult) return;
-    // Guard against double calls (React StrictMode / auto-verify race)
-    if (verifyingRef.current) return;
-    verifyingRef.current = true;
-    setBusy(true); clearError();
-    try {
-      const result = await confirmResult.confirm(code);
-      const u = result.user;
-      if (!u.displayName) {
-        setView('profile');
-      } else {
-        onAuth(u, { name: u.displayName || '', email: u.email || '', age: '' });
-      }
-    } catch (err) {
-      setError(friendlyError(err));
-      setOtp(['', '', '', '', '', '']);
-    } finally {
-      setBusy(false);
-      verifyingRef.current = false;
-    }
-  };
-
-  /* ── Profile completion (phone users) ─────────────────────── */
+  /* ── Profile completion ───────────────────────────────────── */
   const handleProfileComplete = async (evt) => {
     evt.preventDefault();
     if (!profileData.name.trim()) { setError('Please enter your name.'); return; }
@@ -226,76 +148,10 @@ export default function AuthPage({ onAuth, theme, onToggleTheme }) {
     finally { setBusy(false); }
   };
 
-  /* ── OTP input handling ───────────────────────────────────── */
-  const handleOtpChange = (index, value) => {
-    if (!/^\d*$/.test(value)) return;
-    const next = [...otp];
-    next[index] = value.slice(-1);
-    setOtp(next);
-    if (value && index < 5) otpRefs.current[index + 1]?.focus();
-  };
-  const handleOtpKeyDown = (index, e) => {
-    if (e.key === 'Backspace' && !otp[index] && index > 0) {
-      otpRefs.current[index - 1]?.focus();
-    }
-  };
-  const handleOtpPaste = (e) => {
-    const paste = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-    if (paste.length === 6) {
-      setOtp(paste.split(''));
-      otpRefs.current[5]?.focus();
-      e.preventDefault();
-    }
-  };
-
-  // Auto-verify when all 6 digits entered (guarded against double-fire)
-  useEffect(() => {
-    if (otp.every(d => d) && confirmResult && !busy && !verifyingRef.current) {
-      handleVerifyOtp();
-    }
-  }, [otp]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Resend timer countdown
-  useEffect(() => {
-    if (resendTimer <= 0) return;
-    const t = setInterval(() => setResendTimer(v => v - 1), 1000);
-    return () => clearInterval(t);
-  }, [resendTimer]);
-
-  /* ── Resend OTP ───────────────────────────────────────────── */
-  const handleResend = async () => {
-    setOtp(['', '', '', '', '', '']);
-    clearError();
-    setResendTimer(30);
-    // Clear old recaptcha
-    if (recaptchaRef.current) {
-      try { recaptchaRef.current.clear(); } catch {}
-      recaptchaRef.current = null;
-    }
-    setBusy(true);
-    try {
-      // Create fresh recaptcha on the container in the OTP view
-      recaptchaRef.current = new RecaptchaVerifier(auth, 'recaptcha-container', {
-        size: 'invisible', // Use invisible for resend since container is small in OTP view
-        callback: () => {},
-      });
-      const fullNumber = `${countryCode}${phoneNumber.trim().replace(/^0+/, '')}`;
-      const confirmation = await signInWithPhoneNumber(auth, fullNumber, recaptchaRef.current);
-      setConfirmResult(confirmation);
-    } catch (err) { setError(friendlyError(err)); }
-    finally { setBusy(false); }
-  };
-
   /* ── Navigation helpers ───────────────────────────────────── */
   const goBack = () => {
     clearError();
-    // Clean up recaptcha when leaving phone/OTP views
-    if (recaptchaRef.current) {
-      try { recaptchaRef.current.clear(); } catch {}
-      recaptchaRef.current = null;
-    }
-    if (view === 'otp') setView('phone');
-    else if (view === 'profile') {} // Can't go back from profile
+    if (view === 'profile') {} // Can't go back from profile
     else setView('methods');
   };
 
@@ -341,9 +197,6 @@ export default function AuthPage({ onAuth, theme, onToggleTheme }) {
               <button className="auth-method-btn email-btn" onClick={() => { clearError(); setView('email'); }} disabled={busy}>
                 <Mail size={18} /> Continue with Email
               </button>
-              <button className="auth-method-btn phone-btn" onClick={() => { clearError(); setView('phone'); }} disabled={busy}>
-                <Smartphone size={18} /> Continue with Phone
-              </button>
             </div>
 
             {error && <div className="auth-error"><X size={14} />{error}</div>}
@@ -387,89 +240,6 @@ export default function AuthPage({ onAuth, theme, onToggleTheme }) {
                 {isSignUp ? 'Sign in' : 'Sign up'}
               </button>
             </div>
-          </>}
-
-          {/* ── Phone view ────────────────────────────────────── */}
-          {view === 'phone' && <>
-            <button className="auth-back-link" onClick={goBack}><ArrowLeft size={14} /> Back to sign-in options</button>
-            <div className="auth-card-header">
-              <div className="eyebrow"><span /> PHONE SIGN IN</div>
-              <h1>Enter your <em>phone number.</em></h1>
-              <p>We'll send a 6-digit verification code via SMS.</p>
-            </div>
-
-            <form className="auth-form" onSubmit={handleSendOtp}>
-              <div className="auth-field">
-                <label>Phone number</label>
-                <div className="phone-input-row">
-                  <input
-                    className="country-code"
-                    value={countryCode}
-                    onChange={e => setCountryCode(e.target.value)}
-                    placeholder="+91"
-                  />
-                  <input
-                    type="tel"
-                    value={phoneNumber}
-                    onChange={e => setPhoneNumber(e.target.value.replace(/\D/g, ''))}
-                    placeholder="9876543210"
-                    autoFocus
-                    required
-                  />
-                </div>
-              </div>
-              <div id="recaptcha-container" />
-              {error && <div className="auth-error"><X size={14} />{error}</div>}
-              <button className="auth-submit" type="submit" disabled={busy || !phoneNumber.trim()}>
-                {busy ? <LoaderCircle className="spin" size={16} /> : <Phone size={16} />}
-                Send verification code
-              </button>
-            </form>
-          </>}
-
-          {/* ── OTP view ──────────────────────────────────────── */}
-          {view === 'otp' && <>
-            <button className="auth-back-link" onClick={goBack}><ArrowLeft size={14} /> Change phone number</button>
-            <div className="auth-card-header">
-              <div className="eyebrow"><span /> VERIFY YOUR NUMBER</div>
-              <h1>Enter the <em>code.</em></h1>
-            </div>
-
-            <div className="otp-info">
-              We sent a 6-digit code to <b>{countryCode} {phoneNumber}</b>
-            </div>
-
-            <div className="otp-group" onPaste={handleOtpPaste}>
-              {otp.map((digit, i) => (
-                <input
-                  key={i}
-                  ref={el => otpRefs.current[i] = el}
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={1}
-                  value={digit}
-                  className={digit ? 'filled' : ''}
-                  onChange={e => handleOtpChange(i, e.target.value)}
-                  onKeyDown={e => handleOtpKeyDown(i, e)}
-                  autoFocus={i === 0}
-                />
-              ))}
-            </div>
-
-            {error && <div className="auth-error"><X size={14} />{error}</div>}
-
-            <button className="auth-submit" onClick={handleVerifyOtp} disabled={busy || otp.join('').length !== 6}>
-              {busy ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}
-              Verify and continue
-            </button>
-
-            <div className="otp-resend">
-              <button onClick={handleResend} disabled={resendTimer > 0 || busy}>
-                {resendTimer > 0 ? `Resend code in ${resendTimer}s` : 'Resend code'}
-              </button>
-            </div>
-            {/* Hidden container for invisible recaptcha during resend */}
-            <div id="recaptcha-container" />
           </>}
 
           {/* ── Profile completion view ───────────────────────── */}
@@ -590,12 +360,10 @@ function friendlyError(e) {
     'auth/wrong-password': 'Incorrect password. Please try again.',
     'auth/weak-password': 'Password should be at least 6 characters.',
     'auth/too-many-requests': 'Too many attempts. Please wait a moment and try again.',
-    'auth/invalid-phone-number': 'Please enter a valid phone number with country code.',
-    'auth/invalid-verification-code': 'Invalid verification code. Please check and try again.',
-    'auth/code-expired': 'The verification code has expired. Please request a new one.',
     'auth/popup-blocked': 'Pop-up was blocked. Please allow pop-ups and try again.',
     'auth/network-request-failed': 'Network error. Please check your connection.',
     'auth/invalid-credential': 'Invalid credentials. Please check your email and password.',
+    'auth/configuration-not-found': 'Firebase Authentication is not enabled yet for this project. Enable it in Firebase Console → Build → Authentication → Get started.',
   };
   return map[e.code] || e.message || 'Something went wrong. Please try again.';
 }

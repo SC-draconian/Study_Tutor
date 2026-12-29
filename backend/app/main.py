@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 from .config import settings
 from .extract import extract_document
-from .rag import answer_question, generate_study_set, get_chroma_collection, index_chunks, retrieve
+from .rag import answer_question, generate_study_set_with_meta, get_chroma_collection, index_chunks, retrieve
 from .rag import client as openai_client
 from .schemas import ChatRequest, GenerateRequest
 from .store import store
@@ -34,12 +34,27 @@ def health():
         chroma_reachable = True
     except Exception:
         logger.exception("ChromaDB health check failed.")
+    providers = settings.get_providers(probe_local=True)
+    any_ai_enabled = any(p.available for p in providers)
     return {
         "ok": True,
-        "ai_enabled": bool(settings.openai_api_key),
-        "retrieval": "embeddings with local lexical fallback" if settings.openai_api_key else "local lexical",
+        "ai_enabled": any_ai_enabled,
+        "openai_enabled": bool(settings.openai_api_key.strip()),
+        "default_provider": settings.get_default_provider_id(probe_local=False) or next((p.id for p in providers if p.available), None),
+        "retrieval": "embeddings with local lexical fallback" if settings.openai_api_key.strip() else "local lexical",
         "chroma_reachable": chroma_reachable,
         "indexed_chunks": indexed_chunks,
+    }
+
+
+@app.get("/api/models")
+def list_models():
+    providers = settings.get_providers(probe_local=True)
+    default_provider = next((p.id for p in providers if p.available), None)
+    return {
+        "default_provider": default_provider,
+        "any_ai_enabled": default_provider is not None,
+        "providers": [p.to_public_dict() for p in providers],
     }
 
 
@@ -102,7 +117,7 @@ def delete_source(source_id: str):
 def chat(request: Request, body: ChatRequest):
     ai_limiter.check(request)
     chunks = retrieve(body.question, body.source_ids)
-    return answer_question(body.question, chunks, body.mode)
+    return answer_question(body.question, chunks, body.mode, provider=body.provider, model=body.model)
 
 
 @app.post("/api/generate/{kind}")
@@ -116,7 +131,15 @@ def generate(kind: str, request: Request, body: GenerateRequest):
         chunks = store.get_chunks(body.source_ids)
     if not chunks:
         raise HTTPException(422, "Upload and select notes with readable text before generating a study set.")
-    return {"items": generate_study_set(chunks, body.count, body.topic, kind)}
+    items, meta = generate_study_set_with_meta(
+        chunks,
+        body.count,
+        body.topic,
+        kind,
+        provider=body.provider,
+        model=body.model,
+    )
+    return {"items": items, **meta}
 
 
 @app.get("/api/rate-limit")

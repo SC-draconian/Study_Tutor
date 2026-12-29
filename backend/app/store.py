@@ -81,6 +81,24 @@ class Store:
             rows = db.execute(sql, args).fetchall()
         return [dict(row) for row in rows]
 
+    def lexical_search_balanced(self, query: str, source_ids: list[str] | None, per_source: int = 4) -> list[dict]:
+        """Search every active source independently so one long PDF cannot drown out others."""
+        if source_ids is None:
+            active_ids = [s["id"] for s in self.sources()]
+        else:
+            active_ids = list(dict.fromkeys(source_ids))
+        if not active_ids:
+            return []
+        results: list[dict] = []
+        seen: set[str] = set()
+        for sid in active_ids:
+            for row in self.lexical_search(query, [sid], per_source):
+                if row["id"] not in seen:
+                    seen.add(row["id"])
+                    results.append(row)
+        results.sort(key=lambda r: r.get("rank", 0.0))
+        return results
+
 
 def semantic_chunks(text: str, target_words: int = 650, overlap_words: int = 100):
     paragraphs = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", text) if p.strip()]

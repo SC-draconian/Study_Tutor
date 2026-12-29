@@ -32,12 +32,12 @@ npm run dev
 ```
 
 
-for bash :
+for bash (Git Bash on Windows):
 
 1st terminal: 
 cd backend
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+source .venv/Scripts/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 

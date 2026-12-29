@@ -134,7 +134,8 @@
   margin-bottom: 10px;
 }
 .auth-card-header .eyebrow span {
-  width: 14px; height: 1px;
+  width: 12px; height: 1px;
+  flex: 0 0 12px;
   background: var(--green-muted, #9daf7d);
 }
 .auth-card-header h1 {
@@ -459,10 +460,11 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   border: 1px solid var(--border, #eceee8);
-  border-radius: 8px;
+  border-radius: var(--radius-sm, 6px);
   background: var(--surface, #fff);
-  padding: 4px 10px 4px 4px;
+  padding: 5px 10px 5px 5px;
   cursor: pointer;
   transition: border-color .2s;
   position: relative;
@@ -495,12 +497,13 @@
 }
 .user-dropdown {
   position: absolute;
-  top: calc(100% + 6px);
+  bottom: calc(100% + 6px);
+  left: 0;
   right: 0;
   min-width: 180px;
   background: var(--surface, #fff);
   border: 1px solid var(--border, #eceee8);
-  border-radius: 10px;
+  border-radius: var(--radius-md, 8px);
   box-shadow: 0 10px 30px #25311c15;
   padding: 6px;
   z-index: 20;
